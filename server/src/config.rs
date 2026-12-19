@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Read, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -63,20 +63,19 @@ pub fn config_dir() -> PathBuf {
 
 pub fn new_token() -> Result<String> {
     let mut buf = [0u8; 24];
-    fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    getrandom::fill(&mut buf).map_err(|e| anyhow::anyhow!("no random source: {e}"))?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Write atomically, readable only by this user. (On Windows the folder under %APPDATA% is already private.)
 fn write_private(path: &PathBuf, contents: &str) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     use std::io::Write;
     let tmp = path.with_extension("tmp");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut f = opts.open(&tmp)?;
     f.write_all(contents.as_bytes())?;
     f.sync_all()?;
     fs::rename(&tmp, path)?;
@@ -182,10 +181,22 @@ pub fn default_buttons() -> Vec<DeckButton> {
         b("vdown", "Volume down", "volume-1", GREEN, Builtin { name: "volume_down".into() }),
         b("vup", "Volume up", "volume-2", GREEN, Builtin { name: "volume_up".into() }),
         b("mic", "Mic mute", "mic-off", ORANGE, Builtin { name: "mic_mute".into() }),
+        #[cfg(unix)]
         b("term", "Terminal", "terminal", GREY, Hotkey { keys: "ctrl+alt+t".into() }),
+        #[cfg(windows)]
+        b("term", "Terminal", "terminal", GREY, Shell { cmd: "wt".into() }),
+        #[cfg(unix)]
         b("web", "Brave", "globe", ORANGE, Shell { cmd: "brave".into() }),
+        #[cfg(unix)]
         b("yt", "YouTube", "tv", RED, Shell { cmd: "brave https://www.youtube.com".into() }),
+        #[cfg(windows)]
+        b("web", "Brave", "globe", ORANGE, Shell { cmd: "start brave".into() }),
+        #[cfg(windows)]
+        b("yt", "YouTube", "tv", RED, Shell { cmd: "start brave https://www.youtube.com".into() }),
+        #[cfg(unix)]
         b("shot", "Screenshot", "camera", VIOLET, Hotkey { keys: "print".into() }),
+        #[cfg(windows)]
+        b("shot", "Screenshot", "camera", VIOLET, Hotkey { keys: "super+shift+s".into() }),
         b("files", "Files", "folder", AMBER, Open { target: home }),
         b("lock", "Lock", "lock", SKY, Builtin { name: "lock".into() }),
     ]

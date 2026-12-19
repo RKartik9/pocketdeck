@@ -1,6 +1,6 @@
 export interface Sink { index: number; name: string; description: string; volume: number; muted: boolean }
 export interface AppStream { index: number; name: string; media: string; icon: string; sink: number; volume: number; muted: boolean }
-export interface AudioState { default_sink: string; volume: number; muted: boolean; sinks: Sink[]; apps: AppStream[]; mic_muted: boolean }
+export interface AudioState { default_sink: string; volume: number; muted: boolean; sinks: Sink[]; apps: AppStream[]; mic_muted: boolean; app_max?: number }
 export interface PlayerInfo {
   id: string; name: string; status: 'Playing' | 'Paused' | 'Stopped' | string;
   title: string; artist: string; album: string; art_url: string;
@@ -13,7 +13,7 @@ export interface Stats {
   swap_used: number; swap_total: number; disk_used: number; disk_total: number;
   load: [number, number, number]; uptime: number; battery: number | null; charging: boolean | null;
 }
-export interface Brightness { value: number; method: 'backlight' | 'ddc' | 'xrandr' }
+export interface Brightness { value: number; method: 'backlight' | 'ddc' | 'xrandr' | 'wmi' }
 export type Action =
   | { kind: 'shell'; cmd: string }
   | { kind: 'open'; target: string }

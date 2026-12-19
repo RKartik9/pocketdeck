@@ -26,7 +26,7 @@
   {#if audio.apps.length}
     <div class="stack">
       {#each audio.apps as a (a.index)}
-        <Fader value={a.volume} max={150} label={a.name || 'Unknown app'} muted={a.muted}
+        <Fader value={a.volume} max={audio.app_max ?? 150} label={a.name || 'Unknown app'} muted={a.muted}
           onchange={(v) => send({ type: 'app_volume_set', index: a.index, value: v })}
           ontapicon={() => send({ type: 'app_mute', index: a.index, mute: !a.muted })}>
           {#snippet icon()}{#if a.muted}<VolumeX size={20} />{:else}<Volume2 size={20} />{/if}{/snippet}

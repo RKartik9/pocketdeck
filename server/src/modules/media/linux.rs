@@ -1,7 +1,7 @@
 //! Media control over MPRIS (D-Bus session bus). Works with Spotify, VLC,
 //! Firefox, Chrome/Chromium (YouTube, etc.), and any other MPRIS player.
+use super::{MediaState, PlayerInfo};
 use anyhow::{Result, anyhow};
-use serde::Serialize;
 use std::collections::HashMap;
 use zbus::{
     Connection,
@@ -11,43 +11,6 @@ use zbus::{
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
-
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
-pub struct PlayerInfo {
-    /// D-Bus name, e.g. org.mpris.MediaPlayer2.spotify
-    pub id: String,
-    pub name: String,
-    pub status: String,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    /// Remote http(s) art URL; local files are served through /api/art.
-    pub art_url: String,
-    #[serde(skip)]
-    pub art_file: Option<String>,
-    #[serde(skip)]
-    pub track_id: Option<String>,
-    pub length_us: i64,
-    pub position_us: i64,
-    pub can_go_next: bool,
-    pub can_go_previous: bool,
-    pub can_seek: bool,
-    pub can_control: bool,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
-pub struct MediaState {
-    pub players: Vec<PlayerInfo>,
-    /// id of the player the controls act on
-    pub active: Option<String>,
-}
-
-impl MediaState {
-    pub fn active_player(&self) -> Option<&PlayerInfo> {
-        let id = self.active.as_ref()?;
-        self.players.iter().find(|p| &p.id == id)
-    }
-}
 
 fn as_string(v: &Value) -> String {
     match v {
@@ -136,19 +99,7 @@ pub async fn read_state(conn: &Connection, preferred: Option<&str>) -> Result<Me
             Err(e) => tracing::debug!("skip player {id}: {e}"),
         }
     }
-    let active = preferred
-        .filter(|id| players.iter().any(|p| p.id == *id))
-        .map(str::to_string)
-        .or_else(|| players.iter().find(|p| p.status == "Playing").map(|p| p.id.clone()))
-        .or_else(|| players.iter().find(|p| p.status == "Paused").map(|p| p.id.clone()))
-        .or_else(|| players.first().map(|p| p.id.clone()));
-    // Local art files get a URL with a cache-busting key; the server only serves the advertised file.
-    for p in &mut players {
-        if let Some(f) = &p.art_file {
-            p.art_url = format!("/api/art?p={}&k={}", urlencoding::encode(&p.id), urlencoding::encode(f));
-        }
-    }
-    Ok(MediaState { players, active })
+    Ok(super::finish(players, preferred))
 }
 
 pub async fn command(conn: &Connection, player: &str, action: &str) -> Result<()> {

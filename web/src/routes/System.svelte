@@ -45,7 +45,7 @@
   <div class="section">{s.hostname} · up {uptime(s.uptime)}</div>
   <div class="panel stats">
     {#each [
-      { name: 'CPU', v: s.cpu, detail: `${s.cpu_cores} cores · load ${s.load[0].toFixed(2)}` },
+      { name: 'CPU', v: s.cpu, detail: `${s.cpu_cores} cores` + (s.load.some((l) => l > 0) ? ` · load ${s.load[0].toFixed(2)}` : '') },
       { name: 'Memory', v: pct(s.mem_used, s.mem_total), detail: `${gb(s.mem_used)} of ${gb(s.mem_total)} GB` },
       { name: 'Disk', v: pct(s.disk_used, s.disk_total), detail: `${gb(s.disk_total - s.disk_used)} GB free` },
       ...(s.battery !== null ? [{ name: 'Battery', v: s.battery, detail: s.charging ? 'Charging' : 'On battery' }] : []),

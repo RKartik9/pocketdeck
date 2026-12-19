@@ -7,19 +7,54 @@ use std::process::Stdio;
 use tokio::process::Command;
 
 /// Start a program detached from the server (own process group, no stdio).
-pub fn spawn_detached(program: &str, args: &[&str]) -> Result<()> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| anyhow!("{program}: {e}"))?;
+pub fn spawn_detached(cmd: &mut Command, what: &str) -> Result<()> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(crate::platform::win::CREATE_NEW_PROCESS_GROUP | crate::platform::win::CREATE_NO_WINDOW);
+    let mut child = cmd.spawn().map_err(|e| anyhow!("{what}: {e}"))?;
     tokio::spawn(async move {
         let _ = child.wait().await;
     });
     Ok(())
+}
+
+/// Run a command line through the system shell (`sh -c`, or `cmd /C` on Windows).
+fn shell(line: &str) -> Result<()> {
+    #[cfg(unix)]
+    {
+        spawn_detached(Command::new("sh").args(["-c", line]), "sh")
+    }
+    #[cfg(windows)]
+    {
+        // raw_arg: cmd.exe has its own quoting rules, so pass the line exactly as typed.
+        spawn_detached(Command::new("cmd").raw_arg(format!("/D /S /C \"{line}\"")), "cmd")
+    }
+}
+
+/// Open a URL, file or folder with its default app.
+async fn open(target: &str) -> Result<()> {
+    let target = expand_home(target);
+    #[cfg(unix)]
+    {
+        spawn_detached(Command::new("xdg-open").arg(&target), "xdg-open")
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        use windows::core::{HSTRING, w};
+        tokio::task::spawn_blocking(move || {
+            let file = HSTRING::from(target.as_str());
+            // Values above 32 mean success.
+            let r = unsafe { ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL) };
+            if r.0 as isize <= 32 {
+                anyhow::bail!("couldn't open {target}");
+            }
+            Ok(())
+        })
+        .await?
+    }
 }
 
 pub async fn media_action(st: &AppState, action: &str) -> Result<()> {
@@ -50,8 +85,8 @@ pub async fn builtin(st: &AppState, name: &str) -> Result<()> {
 
 pub async fn run(st: &AppState, action: &Action) -> Result<()> {
     match action {
-        Action::Shell { cmd } => spawn_detached("sh", &["-c", cmd]),
-        Action::Open { target } => spawn_detached("xdg-open", &[&expand_home(target)]),
+        Action::Shell { cmd } => shell(cmd),
+        Action::Open { target } => open(target).await,
         Action::Hotkey { keys } => {
             st.input.send(InputCmd::Combo(parse_combo(keys)?));
             Ok(())
@@ -60,10 +95,12 @@ pub async fn run(st: &AppState, action: &Action) -> Result<()> {
     }
 }
 
-/// "~/x" -> "/home/me/x" (xdg-open does not expand ~).
+/// "~/x" -> "/home/me/x" (xdg-open does not expand ~). "~\\x" works too, for Windows.
 fn expand_home(path: &str) -> String {
     match (path.strip_prefix('~'), dirs::home_dir()) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\') => {
+            format!("{}{rest}", home.display())
+        }
         _ => path.to_string(),
     }
 }

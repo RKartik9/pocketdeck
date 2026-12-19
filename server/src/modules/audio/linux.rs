@@ -1,38 +1,8 @@
 //! PulseAudio / PipeWire-pulse control through `pactl`.
+use super::{AppStream, AudioState, Sink};
 use anyhow::{Result, bail};
-use serde::Serialize;
 use std::time::Duration;
 use tokio::{io::AsyncBufReadExt, process::Command};
-
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
-pub struct Sink {
-    pub index: u32,
-    pub name: String,
-    pub description: String,
-    pub volume: u32,
-    pub muted: bool,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
-pub struct AppStream {
-    pub index: u32,
-    pub name: String,
-    pub media: String,
-    pub icon: String,
-    pub sink: u32,
-    pub volume: u32,
-    pub muted: bool,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
-pub struct AudioState {
-    pub default_sink: String,
-    pub volume: u32,
-    pub muted: bool,
-    pub sinks: Vec<Sink>,
-    pub apps: Vec<AppStream>,
-    pub mic_muted: bool,
-}
 
 pub async fn pactl(args: &[&str]) -> Result<String> {
     let out = Command::new("pactl").env("LC_ALL", "C").args(args).output().await?;
@@ -121,6 +91,7 @@ pub async fn read_state() -> Result<AudioState> {
         apps: parse_inputs(&inputs.unwrap_or_default()),
         mic_muted: mic.map(|s| s.contains("yes")).unwrap_or(false),
         sinks,
+        app_max: MAX_VOLUME,
     })
 }
 
@@ -128,12 +99,6 @@ const MAX_VOLUME: u32 = 150;
 
 pub async fn set_volume(value: u32) -> Result<()> {
     pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{}%", value.min(MAX_VOLUME))]).await.map(drop)
-}
-
-pub async fn change_volume(delta: i32) -> Result<()> {
-    let st = read_state().await?;
-    let v = (st.volume as i32 + delta).clamp(0, 100) as u32;
-    set_volume(v).await
 }
 
 pub async fn set_mute(mute: Option<bool>) -> Result<()> {

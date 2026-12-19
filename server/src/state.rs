@@ -3,7 +3,7 @@ use crate::modules::{audio::AudioState, input::Input, media::MediaState, stats::
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::{Notify, RwLock, broadcast};
-use zbus::Connection;
+use crate::platform::Session as Connection;
 
 /// Messages pushed from the server to every phone.
 #[derive(Debug, Clone, Serialize)]
@@ -60,7 +60,7 @@ impl AppState {
     }
 
     pub fn session(&self) -> anyhow::Result<&Connection> {
-        self.session.as_ref().ok_or_else(|| anyhow::anyhow!("no D-Bus session bus"))
+        self.session.as_ref().ok_or_else(|| anyhow::anyhow!("media and lock controls are unavailable (no D-Bus session bus)"))
     }
 
     pub async fn refresh_audio(&self) {

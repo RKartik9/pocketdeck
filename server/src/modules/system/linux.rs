@@ -1,6 +1,6 @@
 //! Power actions (logind / GNOME screensaver) and brightness.
+use super::Brightness;
 use anyhow::{Result, anyhow, bail};
-use serde::Serialize;
 use std::path::PathBuf;
 use tokio::process::Command;
 use zbus::Connection;
@@ -41,14 +41,6 @@ pub async fn power(action: &str) -> Result<()> {
     .await
     .map_err(|e| anyhow!("{method}: {e}"))?;
     Ok(())
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Brightness {
-    /// 0..=100
-    pub value: u32,
-    /// "backlight", "ddc" or "xrandr" (software dimming)
-    pub method: String,
 }
 
 fn backlight_dir() -> Option<PathBuf> {

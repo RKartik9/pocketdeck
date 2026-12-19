@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod login;
 mod modules;
+mod platform;
 mod state;
 mod ws;
 
@@ -60,7 +61,8 @@ async fn main() -> Result<()> {
                     c.token = config::new_token()?;
                     Ok(())
                 })?;
-                println!("New token saved. Restart the server (systemctl --user restart pocketdeck) and pair again.");
+                platform::restart_server();
+                println!("New token saved and the server restarted. Pair your phone again.");
                 print_pairing(&cfg, true);
                 return Ok(());
             }
@@ -75,7 +77,7 @@ async fn main() -> Result<()> {
                     Ok(())
                 })?;
                 // Apply the new token now (the old one may be in use by phones).
-                let _ = std::process::Command::new("systemctl").args(["--user", "try-restart", "pocketdeck.service"]).status();
+                platform::restart_server();
                 println!("Password set. Open the Pocketdeck address on a phone and log in with it.");
                 println!("Phones that were already paired have been logged out.");
                 return Ok(());
@@ -101,13 +103,7 @@ async fn main() -> Result<()> {
         i += 1;
     }
 
-    let session = match zbus::Connection::session().await {
-        Ok(c) => Some(c),
-        Err(e) => {
-            tracing::warn!("no D-Bus session bus ({e}); media and lock controls disabled");
-            None
-        }
-    };
+    let session = platform::open_session().await;
 
     let (tx, _) = broadcast::channel(256);
     let st: Shared = Arc::new(AppState {
@@ -155,10 +151,17 @@ async fn main() -> Result<()> {
 }
 
 async fn shutdown() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {},
-        _ = term.recv() => {},
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = term.recv() => {},
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 
