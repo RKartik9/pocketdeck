@@ -241,7 +241,7 @@ journalctl --user -u pocketdeck -f
 systemctl --user disable --now pocketdeck
 ```
 
-On Windows, `pocketdeck set-password` and `rotate-token` restart the server for you. To stop it, end `pocketdeckw.exe` in Task Manager, which also stops `pocketdeck.exe`.
+On Windows, `pocketdeck set-password`, `rotate-token` and `screen on|off` restart the server for you. To stop it, end `pocketdeckw.exe` in Task Manager, which also stops `pocketdeck.exe`.
 
 ## Configuration
 
@@ -295,7 +295,8 @@ This saves `screen = true` in `config.toml` and restarts the server. On Windows,
 - The **full-screen** button in the picture's corner makes the picture fill the phone. On Android it also turns sideways; on iPhone, turn the phone yourself. In full screen, the floating buttons exit, open the keyboard for typing, and zoom back out.
 - The trackpad settings (gear button) set the quality: **Fast**, **Balanced** or **Sharp**. With more than one monitor, you can also pick which one to show there.
 - The PC only sends a new picture when the screen changes and only after the phone has shown the last one, so a slow connection gives fewer pictures per second rather than a growing delay. Expect up to about 10 pictures a second and up to about 600 KB/s on Balanced while things are moving on screen; a still screen costs almost nothing. It works for checking what's on screen and clicking things, but it's too choppy for watching video.
-- Linux needs an X11 session, the same as the trackpad. Under Wayland the screen view shows an error.
+- The screen view, the quality and the monitor choice are remembered on each phone. Whether the PC allows it at all is the `screen` setting on the PC.
+- Linux needs an X11 session, the same as the trackpad. Under Wayland the screen view shows an error, or in rare setups a black picture.
 - On Windows, the lock screen and UAC prompts can't be captured.
 
 `pocketdeck screen off` turns it off again. Run `pocketdeck screen` on its own to see whether it's on.
@@ -303,7 +304,7 @@ This saves `screen = true` in `config.toml` and restarts the server. On Windows,
 **If the screen view doesn't work:**
 
 - **"Screen view is turned off on this PC".** Run `pocketdeck screen on` on the PC. The phone reconnects and the picture appears within a few seconds.
-- **"The screen view needs an X11 session".** The desktop is running Wayland. Log out, click the gear on the login screen and choose "Ubuntu on Xorg" (or your desktop's X11 session).
+- **"The screen view needs an X11 session", or the picture is black.** The desktop is running Wayland. Log out, click the gear on the login screen and choose "Ubuntu on Xorg" (or your desktop's X11 session).
 - **It stays on "Connecting to the screen…".** Check the server log: `journalctl --user -u pocketdeck -f` on Linux, or `%LOCALAPPDATA%\pocketdeck\pocketdeck.log` on Windows.
 - **It's slow over Tailscale or mobile data.** Pick **Fast** in the trackpad settings. A smaller picture also helps: full screen on a phone doesn't need **Sharp**.
 - **"Can't read the screen (is the PC locked?)" on Windows.** Windows hides the lock screen and admin prompts from other programs. Unlock the PC, then tap **Try again**.
@@ -412,5 +413,7 @@ Messages are JSON objects with a `type` field, for example `{"type":"volume_set"
 - Anyone with the token or password can run commands on the PC as your user. Treat it like an SSH key.
 - The UI files are public; `/ws` and every `/api` route except login require the token.
 - `/pair` shows the token as a QR code. It only answers requests from a browser on the PC itself, and refuses requests forwarded through `tailscale serve`. Anyone who can use a browser on the PC, including other user accounts on it, can open it.
-- With `screen = true`, a phone with the token or password can also see the screen. It's off by default.
+- With `screen = true`, a phone with the token or password can also see the screen. It's off by default, and only a command run on the PC can turn it on.
+- Nothing on the PC shows that the screen is being viewed. Only one phone can be connected at a time, and the stream stops when that phone closes the view or disconnects.
+- On plain HTTP over your LAN, screen pictures aren't encrypted either. With the screen view on, prefer the Tailscale address on any network you don't fully trust.
 - Over plain HTTP on your LAN, traffic isn't encrypted. Use the Tailscale address on networks you don't trust.

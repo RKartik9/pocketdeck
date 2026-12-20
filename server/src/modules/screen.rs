@@ -326,7 +326,10 @@ struct Capturer {
 #[cfg(unix)]
 impl Capturer {
     fn new() -> Result<Self> {
-        if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland")) {
+        // A systemd service may lack XDG_SESSION_TYPE, so WAYLAND_DISPLAY counts too.
+        if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"))
+            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        {
             anyhow::bail!("the screen view needs an X11 session; this desktop is running Wayland");
         }
         let (conn, screen) = x11rb::connect(None).map_err(|e| anyhow!("can't open the display: {e}"))?;
