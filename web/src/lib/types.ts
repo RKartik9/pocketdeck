@@ -19,14 +19,18 @@ export type Action =
   | { kind: 'open'; target: string }
   | { kind: 'hotkey'; keys: string }
   | { kind: 'builtin'; name: string };
+export interface ScreenMonitor { name: string; width: number; height: number; primary: boolean }
 export interface DeckButton { id: string; label: string; icon: string; color: string; action: Action }
 
 export type ServerMsg =
-  | { type: 'hello'; hostname: string; version: string }
+  | { type: 'hello'; hostname: string; version: string; screen?: boolean }
   | ({ type: 'audio' } & AudioState)
   | ({ type: 'media' } & MediaState)
   | ({ type: 'stats' } & Stats)
   | { type: 'brightness'; brightness: Brightness | null }
   | { type: 'buttons'; buttons: DeckButton[] }
   | { type: 'error'; message: string }
-  | { type: 'kicked' };
+  | { type: 'kicked' }
+  | { type: 'screen_info'; monitors: ScreenMonitor[]; monitor: number }
+  | { type: 'screen_cursor'; cursor: [number, number] | null }
+  | { type: 'screen_error'; message: string };

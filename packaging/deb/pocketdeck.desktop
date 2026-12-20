@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pocketdeck
+GenericName=Phone remote
+Comment=Show the QR code to pair your phone
+Exec=pocketdeck open
+Icon=pocketdeck
+Terminal=false
+Categories=Utility;
+Keywords=remote;phone;media;volume;trackpad;

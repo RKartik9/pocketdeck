@@ -12,6 +12,9 @@ pub struct Config {
     /// Argon2 hash of the login password (None = password login disabled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_hash: Option<String>,
+    /// Let the paired phone see the screen. Off unless turned on (`pocketdeck screen on`).
+    #[serde(default)]
+    pub screen: bool,
 }
 
 fn default_port() -> u16 {
@@ -98,7 +101,7 @@ impl Config {
                 return Ok(cfg);
             }
         }
-        let cfg = Config { port: default_port(), bind: default_bind(), token: new_token()?, password_hash: None };
+        let cfg = Config { port: default_port(), bind: default_bind(), token: new_token()?, password_hash: None, screen: false };
         cfg.save()?;
         Ok(cfg)
     }

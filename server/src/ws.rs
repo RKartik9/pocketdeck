@@ -1,6 +1,6 @@
 //! WebSocket: one connection per phone. JSON messages tagged by "type".
 use crate::config::{self, DeckButton};
-use crate::modules::{actions, audio, input::{InputCmd, parse_button, parse_combo}, media, system};
+use crate::modules::{actions, audio, input::{InputCmd, parse_button, parse_combo}, media, screen, system};
 use crate::state::{ServerMsg, Shared};
 use anyhow::{Result, anyhow, bail};
 use axum::{
@@ -32,6 +32,13 @@ pub enum ClientMsg {
     Scroll { dx: i32, dy: i32 },
     TypeText { text: String },
     Key { keys: String },
+    // screen view (handled per connection, in `client`)
+    ScreenStart { #[serde(default)] max_width: Option<u32>, #[serde(default)] quality: Option<u8>, #[serde(default)] fps: Option<u32>, #[serde(default)] monitor: Option<usize> },
+    ScreenStop,
+    /// The phone has shown the last frame: send the next one.
+    ScreenAck,
+    /// Move the pointer to a point given as fractions (0..1) of the screen picture.
+    MouseMoveTo { x: f64, y: f64 },
     // deck
     RunButton { id: String },
     SaveButtons { buttons: Vec<DeckButton> },
@@ -67,6 +74,7 @@ async fn client(socket: WebSocket, st: Shared) {
         ServerMsg::Hello {
             hostname: sysinfo::System::host_name().ok().unwrap_or_else(|| "PC".into()),
             version: env!("CARGO_PKG_VERSION").into(),
+            screen: st.cfg.read().await.screen,
         },
         ServerMsg::Buttons { buttons: st.buttons.read().await.clone() },
         ServerMsg::Media(st.media.read().await.clone()),
@@ -87,6 +95,8 @@ async fn client(socket: WebSocket, st: Shared) {
 
     // Per-client direct replies (errors) go through this channel.
     let (reply_tx, mut reply_rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
+    // Started on the first screen_start; stops with the connection.
+    let mut screen: Option<screen::Session> = None;
 
     let send_task = tokio::spawn(async move {
         loop {
@@ -134,6 +144,36 @@ async fn client(socket: WebSocket, st: Shared) {
         }
         let parsed: Result<ClientMsg, _> = serde_json::from_str(&text);
         let res = match parsed {
+            Ok(ClientMsg::ScreenStart { max_width, quality, fps, monitor }) => {
+                if st.cfg.read().await.screen {
+                    let p = screen::Params {
+                        max_width: max_width.unwrap_or(1280),
+                        quality: quality.unwrap_or(65),
+                        fps: fps.unwrap_or(8),
+                        monitor,
+                    };
+                    screen.get_or_insert_with(|| screen::Session::spawn(reply_tx.clone())).start(p);
+                    Ok(())
+                } else {
+                    Err(anyhow!("the screen view is turned off on this PC; run `pocketdeck screen on` there to allow it"))
+                }
+            }
+            Ok(ClientMsg::ScreenStop) => {
+                if let Some(s) = &screen { s.stop() }
+                Ok(())
+            }
+            Ok(ClientMsg::ScreenAck) => {
+                if let Some(s) = &screen { s.ack() }
+                Ok(())
+            }
+            Ok(ClientMsg::MouseMoveTo { x, y }) => match screen.as_ref().map(|s| s.point(x, y)) {
+                Some(Ok((x, y))) => {
+                    st.input.send(InputCmd::MoveTo { x, y });
+                    Ok(())
+                }
+                Some(Err(e)) => Err(e),
+                None => Err(anyhow!("the screen view isn't open")),
+            },
             Ok(m) => handle(&st, m).await,
             Err(e) => Err(anyhow!("bad message: {e}")),
         };
@@ -142,6 +182,7 @@ async fn client(socket: WebSocket, st: Shared) {
             let _ = reply_tx.send(json(&ServerMsg::Error { message: format!("{e:#}") }));
         }
     }
+    drop(screen);
     drop(reply_tx);
     let _ = send_task.await;
 }
@@ -183,6 +224,7 @@ async fn handle(st: &Shared, msg: ClientMsg) -> Result<()> {
             st.input.send(InputCmd::Text(text));
         }
         Key { keys } => st.input.send(InputCmd::Combo(parse_combo(&keys)?)),
+        ScreenStart { .. } | ScreenStop | ScreenAck | MouseMoveTo { .. } => {}
 
         RunButton { id } => {
             let action = st.buttons.read().await.iter().find(|b| b.id == id).map(|b| b.action.clone())

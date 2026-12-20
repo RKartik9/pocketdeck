@@ -1,0 +1,15 @@
+[Unit]
+Description=Pocketdeck - control this PC from your phone
+# Needs the desktop session (DISPLAY, session D-Bus, PulseAudio).
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/pocketdeck
+Restart=on-failure
+RestartSec=3
+# Apps launched from deck buttons keep running if the service restarts.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

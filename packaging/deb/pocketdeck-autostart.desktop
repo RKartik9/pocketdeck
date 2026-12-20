@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pocketdeck
+Comment=Start the Pocketdeck server
+# GNOME starts the service through graphical-session.target; this covers desktops that don't.
+Exec=sh -c "systemctl --user import-environment DISPLAY XAUTHORITY; systemctl --user start pocketdeck.service"
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-Phase=Applications

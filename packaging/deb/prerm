@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stop Pocketdeck for logged-in users and stop starting it at login.
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+        user=$(id -nu "$uid" 2>/dev/null) || continue
+        systemctl --user -M "$user@" stop pocketdeck.service >/dev/null 2>&1 || true
+    done
+    systemctl --global disable pocketdeck.service >/dev/null 2>&1 || true
+fi
+
+exit 0

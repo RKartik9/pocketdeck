@@ -1,6 +1,7 @@
 //! Windows launcher: runs pocketdeck.exe (next to this file) with no console window, writes
 //! its output to %LOCALAPPDATA%\pocketdeck\pocketdeck.log, and starts it again if it stops.
-//! Started at login from the Startup folder; see scripts/install.ps1.
+//! Started at sign-in from the Startup folder (see scripts/install.ps1 and packaging/windows).
+//! `pocketdeckw.exe --open` starts it if needed and opens the pairing page in the browser.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -33,13 +34,20 @@ fn main() {
     };
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+    let exe = std::env::current_exe().expect("own path").with_file_name("pocketdeck.exe");
+
+    // Start-menu shortcut: start the server if needed and show the pairing page.
+    if std::env::args().nth(1).as_deref() == Some("--open") {
+        let _ = Command::new(&exe).arg("open").creation_flags(CREATE_NO_WINDOW).status();
+        return;
+    }
+
     // One launcher per user session.
     let _mutex = unsafe { CreateMutexW(None, true, w!("Local\\PocketdeckLauncher")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return;
     }
 
-    let exe = std::env::current_exe().expect("own path").with_file_name("pocketdeck.exe");
     let log_dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("pocketdeck");
     let _ = std::fs::create_dir_all(&log_dir);
     let log_path = log_dir.join("pocketdeck.log");

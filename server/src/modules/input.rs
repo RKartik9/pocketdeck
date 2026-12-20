@@ -6,6 +6,8 @@ use std::sync::mpsc;
 #[derive(Debug)]
 pub enum InputCmd {
     Move { dx: i32, dy: i32 },
+    /// Absolute desktop position (pixels).
+    MoveTo { x: i32, y: i32 },
     Click { button: Button, count: u8 },
     ButtonDown(Button),
     ButtonUp(Button),
@@ -57,6 +59,16 @@ impl Input {
 fn run(e: &mut Enigo, cmd: InputCmd) -> enigo::InputResult<()> {
     match cmd {
         InputCmd::Move { dx, dy } => e.move_mouse(dx, dy, Coordinate::Rel),
+        // enigo's absolute moves on Windows only cover the main display; SetCursorPos takes
+        // desktop coordinates, so other monitors work too.
+        #[cfg(windows)]
+        InputCmd::MoveTo { x, y } => {
+            let _ = e;
+            unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) }
+                .map_err(|_| enigo::InputError::Simulate("SetCursorPos failed"))
+        }
+        #[cfg(not(windows))]
+        InputCmd::MoveTo { x, y } => e.move_mouse(x, y, Coordinate::Abs),
         InputCmd::Click { button, count } => {
             for _ in 0..count.max(1) {
                 e.button(button, Direction::Click)?;

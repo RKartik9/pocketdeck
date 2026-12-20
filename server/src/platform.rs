@@ -46,6 +46,26 @@ pub fn restart_server() {
     }
 }
 
+/// Open a URL in the default browser.
+pub fn open_in_browser(url: &str) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn()?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        use windows::core::{HSTRING, w};
+        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+        // Values above 32 mean success.
+        if r.0 as isize <= 32 {
+            anyhow::bail!("couldn't open {url}");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(windows)]
 pub mod win {
     use anyhow::Result;

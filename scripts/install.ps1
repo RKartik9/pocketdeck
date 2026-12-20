@@ -42,6 +42,13 @@ $lnk.TargetPath = Join-Path $dest 'pocketdeckw.exe'
 $lnk.WorkingDirectory = $dest
 $lnk.Description = 'Pocketdeck - control this PC from your phone'
 $lnk.Save()
+# Start menu entry that shows the pairing QR code.
+$menu = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Pocketdeck.lnk'))
+$menu.TargetPath = Join-Path $dest 'pocketdeckw.exe'
+$menu.Arguments = '--open'
+$menu.WorkingDirectory = $dest
+$menu.Description = 'Show the QR code to pair your phone'
+$menu.Save()
 Start-Process (Join-Path $dest 'pocketdeckw.exe')
 Start-Sleep -Seconds 2
 

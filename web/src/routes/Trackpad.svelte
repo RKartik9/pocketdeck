@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { send, haptic } from '../lib/store.svelte';
+  import { app, send, haptic } from '../lib/store.svelte';
+  import Screen from '../components/Screen.svelte';
+  import MonitorIcon from '@lucide/svelte/icons/monitor';
   import Settings2 from '@lucide/svelte/icons/settings-2';
   import Keyboard from '@lucide/svelte/icons/keyboard';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
@@ -13,6 +15,18 @@
   let sensitivity = $state(Number(localStorage.getItem('pocketdeck.sens') ?? 1.6));
   let naturalScroll = $state(localStorage.getItem('pocketdeck.natural') !== '0');
   let showSettings = $state(false);
+  let showScreen = $state(localStorage.getItem('pocketdeck.screen') === '1');
+  type Quality = 'low' | 'medium' | 'high';
+  const savedQ = localStorage.getItem('pocketdeck.screenQuality');
+  let screenQuality = $state<Quality>(savedQ === 'low' || savedQ === 'high' ? savedQ : 'medium');
+  const savedMon = localStorage.getItem('pocketdeck.monitor');
+  let screenMonitor = $state<number | null>(savedMon === null ? null : Number(savedMon));
+  $effect(() => { localStorage.setItem('pocketdeck.screen', showScreen ? '1' : '0'); });
+  $effect(() => { localStorage.setItem('pocketdeck.screenQuality', screenQuality); });
+  $effect(() => {
+    if (screenMonitor === null) localStorage.removeItem('pocketdeck.monitor');
+    else localStorage.setItem('pocketdeck.monitor', String(screenMonitor));
+  });
   $effect(() => { localStorage.setItem('pocketdeck.sens', String(sensitivity)); });
   $effect(() => { localStorage.setItem('pocketdeck.natural', naturalScroll ? '1' : '0'); });
 
@@ -137,18 +151,34 @@
   let showF = $state(false);
 </script>
 
-<div
+{#if showScreen}
+  {#if app.screenAllowed}
+    <Screen quality={screenQuality} monitor={screenMonitor} />
+  {:else}
+    <div class="panel off">
+      <p>Screen view is turned off on {app.hostname || 'this PC'}. To turn it on, run this on the PC:</p>
+      <code>pocketdeck screen on</code>
+      <p class="faint small">Anyone who can control this PC from a phone will then also see its screen.</p>
+    </div>
+  {/if}
+{/if}
+
+<!-- With the screen showing, the picture itself is the trackpad. -->
+{#if !(showScreen && app.screenAllowed)}
+  <div
     class="pad" class:dragging role="application" aria-label="Trackpad"
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <span class="hint">{dragging ? 'Dragging — lift to drop' : 'Tap to click · two fingers to scroll or right‑click · hold to drag'}</span>
-</div>
+  </div>
+{/if}
 
 <div class="clicks">
   <button onclick={() => click('left')}>Left</button>
   <button onclick={() => click('middle')}>Middle</button>
   <button onclick={() => click('right')}>Right</button>
+  <button class="gear" class:on={showScreen} onclick={() => (showScreen = !showScreen)} aria-label="Show the PC screen" aria-pressed={showScreen}><MonitorIcon size={20} /></button>
   <button class="gear" class:on={showSettings} onclick={() => (showSettings = !showSettings)} aria-label="Trackpad settings"><Settings2 size={20} /></button>
 </div>
 
@@ -159,6 +189,22 @@
     <button class="opt" onclick={() => (naturalScroll = !naturalScroll)}>
       <span class="grow">Natural scrolling</span><span class="switch" class:on={naturalScroll}><i></i></span>
     </button>
+    {#if app.screenAllowed}
+      <div class="row opt-row"><span class="grow">Screen quality</span></div>
+      <div class="seg">
+        {#each [['low', 'Fast'], ['medium', 'Balanced'], ['high', 'Sharp']] as [q, lbl]}
+          <button class:on={screenQuality === q} onclick={() => (screenQuality = q as Quality)}>{lbl}</button>
+        {/each}
+      </div>
+      {#if app.screen.monitors.length > 1}
+        <div class="row opt-row"><span class="grow">Monitor</span></div>
+        <div class="seg">
+          {#each app.screen.monitors as m, i}
+            <button class:on={(screenMonitor ?? app.screen.monitors.findIndex((x) => x.primary)) === i} onclick={() => (screenMonitor = i)}>{m.name}</button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
   </div>
 {/if}
 
@@ -212,9 +258,15 @@
     background-image: radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px); background-size: 18px 18px;
     transition: border-color .2s, box-shadow .2s;
   }
+  .off { font-size: 14px; color: var(--text-2); }
+  .off code { display: block; margin: 10px 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font-size: 13px; user-select: all; }
+  .opt-row { padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .seg { display: flex; gap: 6px; margin-top: 8px; }
+  .seg button { flex: 1; padding: 8px 4px; font-size: 13px; color: var(--text-2); border-radius: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg button.on { background: var(--text); color: var(--bg); }
   .pad.dragging { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .hint { font-size: 12px; color: var(--text-3); pointer-events: none; max-width: 240px; }
-  .clicks { display: grid; grid-template-columns: 1fr 1fr 1fr 52px; gap: 8px; margin-top: 8px; }
+  .clicks { display: grid; grid-template-columns: 1fr 1fr 1fr 52px 52px; gap: 8px; margin-top: 8px; }
   .clicks button { height: 52px; border-radius: 18px; font-size: 14px; color: var(--text-2); }
   .gear.on { background: var(--text); color: var(--bg); }
   .settings { margin-top: 10px; }

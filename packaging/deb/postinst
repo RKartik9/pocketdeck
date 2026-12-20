@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start Pocketdeck at every desktop login, and start (or restart, on upgrade) it now
+# for everyone who is logged in.
+set -e
+
+if [ "$1" = "configure" ]; then
+    systemctl --global enable pocketdeck.service >/dev/null 2>&1 || true
+    for uid in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $1}'); do
+        user=$(id -nu "$uid" 2>/dev/null) || continue
+        systemctl --user -M "$user@" daemon-reload >/dev/null 2>&1 || true
+        systemctl --user -M "$user@" restart pocketdeck.service >/dev/null 2>&1 || true
+    done
+fi
+
+exit 0

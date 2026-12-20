@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod login;
 mod modules;
+mod pair;
 mod platform;
 mod state;
 mod ws;
@@ -32,9 +33,11 @@ const HELP: &str = "pocketdeck: control this PC from your phone
 USAGE:
     pocketdeck [--port N] [--bind ADDR]   run the server
     pocketdeck pair                       print the pairing QR code and URLs
+    pocketdeck open                       start the server if needed and show the pairing page in a browser
     pocketdeck rotate-token               make a new token (logs out every phone)
     pocketdeck set-password               set the password for logging in from a browser
     pocketdeck clear-password             turn password login off
+    pocketdeck screen on|off              let the paired phone see this PC's screen (off by default)
 ";
 
 #[tokio::main]
@@ -56,6 +59,7 @@ async fn main() -> Result<()> {
                 print_pairing(&cfg, true);
                 return Ok(());
             }
+            "open" => return pair::open_command(&cfg),
             "rotate-token" => {
                 cfg = Config::update(|c| {
                     c.token = config::new_token()?;
@@ -90,6 +94,29 @@ async fn main() -> Result<()> {
                 println!("Password login turned off. Phones can still pair with the QR code (pocketdeck pair).");
                 return Ok(());
             }
+            "screen" => {
+                let on = match args.get(i + 1).map(String::as_str) {
+                    Some("on") => true,
+                    Some("off") => false,
+                    None => {
+                        println!("Screen view is {}.", if cfg.screen { "on" } else { "off" });
+                        println!("Turn it on or off with `pocketdeck screen on` or `pocketdeck screen off`.");
+                        return Ok(());
+                    }
+                    Some(other) => anyhow::bail!("expected `on` or `off`, not {other}"),
+                };
+                Config::update(|c| {
+                    c.screen = on;
+                    Ok(())
+                })?;
+                platform::restart_server();
+                if on {
+                    println!("Screen view turned on. The paired phone can now see this PC's screen from the Trackpad tab.");
+                } else {
+                    println!("Screen view turned off.");
+                }
+                return Ok(());
+            }
             "--port" => {
                 i += 1;
                 cfg.port = args.get(i).context("--port needs a value")?.parse()?;
@@ -103,6 +130,8 @@ async fn main() -> Result<()> {
         i += 1;
     }
 
+    #[cfg(windows)]
+    modules::screen::init_dpi_awareness();
     let session = platform::open_session().await;
 
     let (tx, _) = broadcast::channel(256);
@@ -135,6 +164,7 @@ async fn main() -> Result<()> {
         .layer(middleware::from_fn_with_state(st.clone(), auth::require_token));
 
     let public_api = Router::new()
+        .route("/pair", get(pair::page))
         .route("/api/auth-info", get(login::info))
         .route("/api/login", post(login::login));
 
@@ -303,7 +333,7 @@ fn print_pairing(cfg: &Config, show_secret: bool) {
         }
     }
     if !show_secret {
-        println!("  Run `pocketdeck pair` in a terminal to show the pairing QR code.");
+        println!("  Open http://localhost:{}/pair on this PC, or run `pocketdeck pair`, to show the pairing QR code.", cfg.port);
         return;
     }
     for (label, base) in [("Same Wi-Fi", &lan), ("Tailscale", &ts)] {

@@ -1,4 +1,4 @@
-import type { AudioState, Brightness, DeckButton, MediaState, ServerMsg, Stats } from './types';
+import type { AudioState, Brightness, DeckButton, MediaState, ScreenMonitor, ServerMsg, Stats } from './types';
 
 const TOKEN_KEY = 'pocketdeck.token';
 
@@ -22,7 +22,36 @@ export const app = $state({
   brightness: null as Brightness | null,
   buttons: [] as DeckButton[],
   error: '',
+  /** The PC lets this phone see its screen (`pocketdeck screen on`). */
+  screenAllowed: false,
+  screen: {
+    monitors: [] as ScreenMonitor[], monitor: 0, cursor: null as [number, number] | null, error: '',
+    /** The PC's pointer image, or null to draw a plain arrow. */
+    pointer: null as PointerImage | null,
+  },
 });
+
+export interface PointerImage { w: number; h: number; hotX: number; hotY: number; url: string }
+
+/** Pointer image message: width, height, hotspot x, y (u16 LE) then RGBA pixels. */
+function readPointer(buf: ArrayBuffer): PointerImage | null {
+  const v = new DataView(buf, 1);
+  const w = v.getUint16(0, true), h = v.getUint16(2, true);
+  if (!w || !h || buf.byteLength < 9 + w * h * 4) return null;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(buf, 9, w * h * 4), w, h), 0, 0);
+  return { w, h, hotX: v.getUint16(4, true), hotY: v.getUint16(6, true), url: c.toDataURL() };
+}
+
+// Screen frames arrive as binary JPEG messages. The view that shows them registers here and must
+// call screenAck() once a frame is on screen; the PC sends the next frame only after that.
+let frameHandler: ((jpeg: Blob) => void) | null = null;
+export function onScreenFrame(fn: (jpeg: Blob) => void) {
+  frameHandler = fn;
+  return () => { if (frameHandler === fn) frameHandler = null; };
+}
+export function screenAck() { send({ type: 'screen_ack' }); }
 
 // Pick up ?t=TOKEN from the pairing QR code, then hide it from the address bar.
 {
@@ -48,10 +77,17 @@ export function showError(message: string) {
 }
 
 function onMessage(ev: MessageEvent) {
+  if (ev.data instanceof ArrayBuffer) {
+    const tag = new Uint8Array(ev.data, 0, 1)[0];
+    if (tag === 1) { app.screen.pointer = readPointer(ev.data); return; }
+    if (frameHandler) frameHandler(new Blob([new Uint8Array(ev.data, 1)], { type: 'image/jpeg' }));
+    else screenAck();
+    return;
+  }
   let m: ServerMsg;
   try { m = JSON.parse(ev.data); } catch { return; }
   switch (m.type) {
-    case 'hello': app.hostname = m.hostname; break;
+    case 'hello': app.hostname = m.hostname; app.screenAllowed = !!m.screen; break;
     case 'audio': { const { type: _, ...rest } = m; app.audio = rest; break; }
     case 'media': { const { type: _, ...rest } = m; app.media = rest; app.mediaAt = performance.now(); break; }
     case 'stats': { const { type: _, ...rest } = m; app.stats = rest; break; }
@@ -59,6 +95,9 @@ function onMessage(ev: MessageEvent) {
     case 'buttons': app.buttons = m.buttons; break;
     case 'error': showError(m.message); break;
     case 'kicked': app.status = 'kicked'; break;
+    case 'screen_info': app.screen.monitors = m.monitors; app.screen.monitor = m.monitor; app.screen.error = ''; break;
+    case 'screen_cursor': app.screen.cursor = m.cursor; break;
+    case 'screen_error': app.screen.error = m.message; break;
   }
 }
 
@@ -79,6 +118,7 @@ export async function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const sock = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(app.token)}`);
   ws = sock;
+  sock.binaryType = 'arraybuffer';
   sock.onopen = () => { retry = 0; app.status = 'online'; };
   sock.onmessage = onMessage;
   sock.onclose = () => {

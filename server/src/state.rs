@@ -9,7 +9,7 @@ use crate::platform::Session as Connection;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMsg {
-    Hello { hostname: String, version: String },
+    Hello { hostname: String, version: String, screen: bool },
     Audio(AudioState),
     Media(MediaState),
     Stats(Stats),
