@@ -14,6 +14,8 @@ for (const k of Object.keys(localStorage)) {
 export const app = $state({
   token: localStorage.getItem(TOKEN_KEY) ?? '',
   status: 'connecting' as 'connecting' | 'online' | 'offline' | 'unauthorized' | 'kicked',
+  /** Goes up each time a new WebSocket opens: per-connection state (the screen stream) restarts on it. */
+  conn: 0,
   hostname: '',
   audio: null as AudioState | null,
   media: { players: [], active: null } as MediaState,
@@ -66,6 +68,8 @@ export function screenAck() { send({ type: 'screen_ack' }); }
 }
 
 let ws: WebSocket | null = null;
+/** Set while connect() is checking the token, so overlapping calls don't open two sockets. */
+let connecting = false;
 let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +80,9 @@ export function showError(message: string) {
   errorTimer = setTimeout(() => (app.error = ''), 4000);
 }
 
-function onMessage(ev: MessageEvent) {
+function onMessage(this: WebSocket, ev: MessageEvent) {
+  // A socket that has been replaced (e.g. one told it was 'kicked' by its successor) has no say.
+  if (this !== ws) return;
   if (ev.data instanceof ArrayBuffer) {
     const tag = new Uint8Array(ev.data, 0, 1)[0];
     if (tag === 1) { app.screen.pointer = readPointer(ev.data); return; }
@@ -104,8 +110,16 @@ function onMessage(ev: MessageEvent) {
 export async function connect() {
   clearTimeout(retryTimer);
   if (!app.token) { app.status = 'unauthorized'; return; }
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  // On a slow link (Tailscale, mobile data) the token check below takes long enough for a second
+  // call to arrive meanwhile: two sockets would then open and the PC would kick one of them.
+  if (connecting) return;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    // Already connected (e.g. "Use here" pressed while a socket is open): just show it.
+    if (ws.readyState === WebSocket.OPEN && app.status !== 'online') { app.status = 'online'; app.conn++; }
+    return;
+  }
   app.status = 'connecting';
+  connecting = true;
   // Check the token over HTTP first: a failed WebSocket upgrade can't tell us why it failed.
   try {
     const r = await fetch('/api/ping', { headers: { Authorization: `Bearer ${app.token}` }, cache: 'no-store' });
@@ -114,12 +128,20 @@ export async function connect() {
   } catch {
     scheduleRetry();
     return;
+  } finally {
+    connecting = false;
   }
+  if (!app.token || (ws && ws.readyState <= WebSocket.OPEN)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const sock = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(app.token)}`);
   ws = sock;
   sock.binaryType = 'arraybuffer';
-  sock.onopen = () => { retry = 0; app.status = 'online'; };
+  sock.onopen = () => {
+    if (ws !== sock) return;
+    retry = 0;
+    app.status = 'online';
+    app.conn++;
+  };
   sock.onmessage = onMessage;
   sock.onclose = () => {
     if (ws !== sock) return;

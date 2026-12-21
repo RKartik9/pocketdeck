@@ -9,6 +9,8 @@ export default defineConfig({
     svelte(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered from src/main.ts, which also reloads the page when a new build takes over.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Pocketdeck',
@@ -27,6 +29,10 @@ export default defineConfig({
       },
       workbox: {
         navigateFallbackDenylist: [/^\/api/, /^\/ws/],
+        // Take over from the old build at once (the page then reloads, see src/main.ts); otherwise a
+        // new build waits until every tab and the installed app are closed, which may be never.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },
     }),

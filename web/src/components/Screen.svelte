@@ -27,7 +27,9 @@
     send({ type: 'screen_start', ...PRESETS[quality], monitor: monitor ?? undefined });
   }
   $effect(() => {
-    if (app.status !== 'online' || !visible) return;
+    // app.conn: a new connection to the PC needs its own screen_start, even if the status
+    // stayed 'online' (one socket replacing another).
+    if (app.status !== 'online' || !visible || !app.conn) return;
     start();
     return () => send({ type: 'screen_stop' });
   });
